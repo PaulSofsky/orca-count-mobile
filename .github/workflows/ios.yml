@@ -42,6 +42,39 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/keys"
           printf '%s\n' "$ASC_KEY_P8" > "$RUNNER_TEMP/keys/AuthKey_${ASC_KEY_ID}.p8"
+      - name: Check the Apple key (shows only its shape, never its value)
+        if: env.HAS_APPLE == 'true'
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          pip3 install --quiet --break-system-packages pyjwt cryptography 2>/dev/null || pip3 install --quiet pyjwt cryptography
+          python3 - <<'PY'
+          import os, re, time, glob, json, urllib.request, urllib.error
+          import jwt
+          kid = os.environ["ASC_KEY_ID"].strip(); iss = os.environ["ASC_ISSUER_ID"].strip(); team = os.environ["TEAM_ID"].strip()
+          path = glob.glob(os.environ["RUNNER_TEMP"] + "/keys/*.p8")[0]
+          pem = open(path).read()
+          def note(msg): print("::notice title=Apple key check::" + msg)
+          note(f"Key ID: {len(kid)} characters ({'looks right' if re.fullmatch(r'[A-Z0-9]{10}', kid) else 'expected 10 capital letters and numbers'})")
+          note(f"Issuer ID: {'looks right' if re.fullmatch(r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}', iss) else 'expected a long ID with dashes, like 69a6de70-...'}")
+          note(f"Team ID: {'looks right' if re.fullmatch(r'[A-Z0-9]{10}', team) else 'expected 10 capital letters and numbers'}")
+          has = "BEGIN PRIVATE KEY" in pem and "END PRIVATE KEY" in pem
+          note(f"Key file: {'has BEGIN and END lines' if has else 'missing the BEGIN or END line'}, {len(pem.strip().splitlines())} lines")
+          try:
+              token = jwt.encode({"iss": iss, "iat": int(time.time()), "exp": int(time.time()) + 600, "aud": "appstoreconnect-v1"}, pem, algorithm="ES256", headers={"kid": kid, "typ": "JWT"})
+          except Exception as e:
+              print("::error title=Apple key check::The key file could not be read as a private key: " + type(e).__name__); raise SystemExit(1)
+          req = urllib.request.Request("https://api.appstoreconnect.apple.com/v1/apps?filter[bundleId]=com.orcainventory.count", headers={"Authorization": "Bearer " + token})
+          try:
+              body = json.load(urllib.request.urlopen(req, timeout=30))
+              note(f"Apple accepted the key. Apps found for com.orcainventory.count: {len(body.get('data', []))}")
+          except urllib.error.HTTPError as e:
+              detail = e.read().decode()[:300]
+              print(f"::error title=Apple key check::Apple refused the key (HTTP {e.code}): {detail}")
+              raise SystemExit(1)
+          PY
       - name: Build, sign and send to TestFlight
         if: env.HAS_APPLE == 'true'
         env:

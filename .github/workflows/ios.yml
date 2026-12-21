@@ -71,8 +71,19 @@ jobs:
               body = json.load(urllib.request.urlopen(req, timeout=30))
               note(f"Apple accepted the key. Apps found for com.orcainventory.count: {len(body.get('data', []))}")
           except urllib.error.HTTPError as e:
-              detail = e.read().decode()[:300]
-              print(f"::error title=Apple key check::Apple refused the key (HTTP {e.code}): {detail}")
+              try:
+                  errs = json.loads(e.read().decode()).get("errors", [])
+                  detail = " / ".join(f"{x.get('code')}: {x.get('detail')}" for x in errs)
+              except Exception:
+                  detail = "no details"
+              print(f"::error title=Apple key check::Apple refused the key as a Team key (HTTP {e.code}): {detail}")
+              # Is it an Individual key instead? Those are signed without the Issuer ID.
+              try:
+                  t2 = jwt.encode({"sub": "user", "iat": int(time.time()), "exp": int(time.time()) + 600, "aud": "appstoreconnect-v1"}, pem, algorithm="ES256", headers={"kid": kid, "typ": "JWT"})
+                  urllib.request.urlopen(urllib.request.Request("https://api.appstoreconnect.apple.com/v1/apps", headers={"Authorization": "Bearer " + t2}), timeout=30)
+                  print("::error title=Apple key check::This is an Individual key. Make a Team key instead (Team Keys tab).")
+              except urllib.error.HTTPError as e2:
+                  print(f"::notice title=Apple key check::Not an Individual key either (HTTP {e2.code}). Most likely the Key ID and the key file are from two different keys, or the key was revoked.")
               raise SystemExit(1)
           PY
       - name: Build, sign and send to TestFlight

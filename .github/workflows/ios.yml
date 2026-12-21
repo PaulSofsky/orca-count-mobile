@@ -23,7 +23,9 @@ jobs:
       - name: Copy settings into the iPhone project
         run: npx cap sync ios
       - name: Which Xcode
-        run: xcodebuild -version
+        run: |
+          xcodebuild -version
+          echo "::notice::$(xcodebuild -version | tr '\n' ' ')"
       - name: Check build for the iPhone simulator (no signing)
         if: env.HAS_APPLE != 'true'
         run: |
@@ -48,13 +50,15 @@ jobs:
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
         run: |
           set -o pipefail
+          # On failure, the error lines go into the run summary, where they can be read without opening the log.
+          report() { grep -E "error:|error -|Error Domain|requires a provisioning|No Accounts|No profiles|Signing|failed" "$1" | grep -v "^\s*$" | head -n 15 | while IFS= read -r line; do echo "::error title=$2::${line:0:300}"; done; tail -n 40 "$1"; }
           KEY="$RUNNER_TEMP/keys/AuthKey_${ASC_KEY_ID}.p8"
           AUTH="-allowProvisioningUpdates -authenticationKeyPath $KEY -authenticationKeyID $ASC_KEY_ID -authenticationKeyIssuerID $ASC_ISSUER_ID"
           # Each upload needs a new build number: use the GitHub run number.
           xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release \
             -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/App.xcarchive" \
             DEVELOPMENT_TEAM="$TEAM_ID" CODE_SIGN_STYLE=Automatic CURRENT_PROJECT_VERSION=${{ github.run_number }} \
-            $AUTH archive | tail -n 80
+            $AUTH archive > "$RUNNER_TEMP/archive.log" 2>&1 || { report "$RUNNER_TEMP/archive.log" archive; exit 1; }
           cat > "$RUNNER_TEMP/export.plist" <<PLIST
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -66,7 +70,8 @@ jobs:
           </dict></plist>
           PLIST
           xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/App.xcarchive" \
-            -exportOptionsPlist "$RUNNER_TEMP/export.plist" -exportPath "$RUNNER_TEMP/export" $AUTH | tail -n 60
+            -exportOptionsPlist "$RUNNER_TEMP/export.plist" -exportPath "$RUNNER_TEMP/export" $AUTH > "$RUNNER_TEMP/export.log" 2>&1 || { report "$RUNNER_TEMP/export.log" upload; exit 1; }
+          echo "::notice::Sent to TestFlight. Build number ${{ github.run_number }}."
       - name: Remove the key file
         if: always()
         run: rm -rf "$RUNNER_TEMP/keys"

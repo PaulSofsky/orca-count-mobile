@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Orca Count</string>
+    <string name="title_activity_main">Orca Count</string>
+    <string name="package_name">com.orcainventory.count</string>
+    <string name="custom_url_scheme">com.orcainventory.count</string>
+</resources>

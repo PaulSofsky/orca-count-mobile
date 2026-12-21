@@ -1,0 +1,20 @@
+{
+  "name": "orca-count-mobile",
+  "version": "1.0.0",
+  "description": "Orca Count phone app shell for iPhone and Android. Opens mobile.orcainventory.com and adds Bluetooth, camera and microphone.",
+  "scripts": {
+    "sync": "cap sync"
+  },
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "@capacitor-community/bluetooth-le": "^9.0.0",
+    "@capacitor/android": "^9.2.0",
+    "@capacitor/core": "^9.2.0",
+    "@capacitor/ios": "^9.2.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^9.2.0"
+  },
+  "private": true
+}

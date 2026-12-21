@@ -1,0 +1,87 @@
+# Builds the iPhone app on a rented Mac.
+# Step 1 always runs: proves the iPhone app builds (no Apple account needed).
+# Step 2 runs only once the Apple secrets are saved in GitHub: signs the app and sends it to TestFlight.
+name: iPhone app
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  check-build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install
+        run: npm ci
+      - name: Copy settings into the iPhone project
+        run: npx cap sync ios
+      - name: Build for the iPhone simulator (no signing)
+        run: |
+          xcodebuild -project ios/App/App.xcodeproj -scheme App \
+            -sdk iphonesimulator -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO build | tail -n 40
+
+  testflight:
+    needs: check-build
+    runs-on: macos-latest
+    env:
+      HAS_APPLE: ${{ secrets.APPLE_TEAM_ID != '' && secrets.ASC_KEY_ID != '' && secrets.ASC_ISSUER_ID != '' && secrets.ASC_KEY_P8 != '' }}
+    steps:
+      - name: Waiting for the Apple account
+        if: env.HAS_APPLE != 'true'
+        run: echo "Apple secrets are not saved in GitHub yet. Skipping TestFlight."
+      - uses: actions/checkout@v4
+        if: env.HAS_APPLE == 'true'
+      - uses: actions/setup-node@v4
+        if: env.HAS_APPLE == 'true'
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install and copy settings
+        if: env.HAS_APPLE == 'true'
+        run: |
+          npm ci
+          npx cap sync ios
+      - name: Write the App Store Connect key to a private file
+        if: env.HAS_APPLE == 'true'
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/keys"
+          printf '%s' "$ASC_KEY_P8" > "$RUNNER_TEMP/keys/AuthKey_${ASC_KEY_ID}.p8"
+      - name: Build, sign and send to TestFlight
+        if: env.HAS_APPLE == 'true'
+        env:
+          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          KEY="$RUNNER_TEMP/keys/AuthKey_${ASC_KEY_ID}.p8"
+          AUTH="-allowProvisioningUpdates -authenticationKeyPath $KEY -authenticationKeyID $ASC_KEY_ID -authenticationKeyIssuerID $ASC_ISSUER_ID"
+          # Each upload needs a new build number: use the GitHub run number.
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/App.xcarchive" \
+            DEVELOPMENT_TEAM="$TEAM_ID" CODE_SIGN_STYLE=Automatic CURRENT_PROJECT_VERSION=${{ github.run_number }} \
+            $AUTH archive
+          cat > "$RUNNER_TEMP/export.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>upload</string>
+            <key>teamID</key><string>${TEAM_ID}</string>
+            <key>signingStyle</key><string>automatic</string>
+          </dict></plist>
+          PLIST
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/App.xcarchive" \
+            -exportOptionsPlist "$RUNNER_TEMP/export.plist" -exportPath "$RUNNER_TEMP/export" $AUTH
+      - name: Remove the key file
+        if: always() && env.HAS_APPLE == 'true'
+        run: rm -rf "$RUNNER_TEMP/keys"

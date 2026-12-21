@@ -1,0 +1,26 @@
+{
+  "appId": "com.orcainventory.count",
+  "appName": "Orca Count",
+  "webDir": "www",
+  "server": {
+    "url": "https://mobile.orcainventory.com",
+    "errorPath": "offline.html"
+  },
+  "ios": {
+    "contentInset": "never",
+    "limitsNavigationsToAppBoundDomains": false
+  },
+  "android": {
+    "allowMixedContent": false
+  },
+  "plugins": {
+    "BluetoothLe": {
+      "displayStrings": {
+        "scanning": "Looking for your scale...",
+        "cancel": "Cancel",
+        "availableDevices": "Scales nearby",
+        "noDeviceFound": "No scale found. Turn the scale on and try again."
+      }
+    }
+  }
+}

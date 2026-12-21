@@ -8,7 +8,7 @@ on:
 
 jobs:
   iphone:
-    runs-on: macos-latest
+    runs-on: macos-26-intel  # the Apple Silicon Macs (macos-latest) never became free for this account
     timeout-minutes: 60
     env:
       HAS_APPLE: ${{ secrets.APPLE_TEAM_ID != '' && secrets.ASC_KEY_ID != '' && secrets.ASC_ISSUER_ID != '' && secrets.ASC_KEY_P8 != '' }}

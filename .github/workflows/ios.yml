@@ -99,10 +99,13 @@ jobs:
           KEY="$RUNNER_TEMP/keys/AuthKey_${ASC_KEY_ID}.p8"
           AUTH="-allowProvisioningUpdates -authenticationKeyPath $KEY -authenticationKeyID $ASC_KEY_ID -authenticationKeyIssuerID $ASC_ISSUER_ID"
           # Each upload needs a new build number: use the GitHub run number.
+          # The archive is made unsigned; the export step signs it for the App Store (Apple makes the certificate
+          # and profile itself). Signing at archive time would need a registered test iPhone, which App Store builds do not.
           xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release \
             -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/App.xcarchive" \
-            DEVELOPMENT_TEAM="$TEAM_ID" CODE_SIGN_STYLE=Automatic CURRENT_PROJECT_VERSION=${{ github.run_number }} \
-            $AUTH archive > "$RUNNER_TEMP/archive.log" 2>&1 || { report "$RUNNER_TEMP/archive.log" archive; exit 1; }
+            DEVELOPMENT_TEAM="$TEAM_ID" CURRENT_PROJECT_VERSION=${{ github.run_number }} \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            archive > "$RUNNER_TEMP/archive.log" 2>&1 || { report "$RUNNER_TEMP/archive.log" archive; exit 1; }
           cat > "$RUNNER_TEMP/export.plist" <<PLIST
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
